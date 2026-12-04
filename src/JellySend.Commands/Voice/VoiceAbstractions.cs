@@ -58,7 +58,7 @@ public interface IStreamControl
 
     /// <summary>
     /// Spec 030: an event's screenings are running untouched in the guild, so the empty-channel timeout doesn't apply
-    /// (the bot runs through them and signs off by itself).
+    /// (the bot runs through them, then counts down to signing off by itself).
     /// </summary>
     bool HoldsChannel(ulong guildId) => false;
 }

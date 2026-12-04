@@ -126,8 +126,9 @@ public sealed class ScreeningRunTests
         Assert.Empty(_ended);
         _h.Current.End(PipelineEndReason.Natural);
         await _h.Until(() => _ended.Count == 1, "the event ended");
-        Assert.Contains("🎬 That's all the screenings — thanks for watching! 📴 Signing off.", InChannel());
-        await _h.Until(() => _h.Voice.Get(5) is null, "signed off");   // spec 030: untouched, the bot leaves
+        Assert.Contains(MediaModule.ScreeningsOverText, InChannel());
+        await _h.Until(() => _h.Voice.Get(5) is null, "signed off");   // spec 043: no timeout configured, so at once
+        Assert.Contains(_h.Media.AfterScreeningsSignOffText, InChannel());
         Assert.False(_h.Media.IsStreaming(5));
     }
 
@@ -141,7 +142,7 @@ public sealed class ScreeningRunTests
         Assert.Equal("First Film (2001)", _h.Current.Request.Title);
         var created = _h.Pipelines.Created.Count;
         _h.Current.End(PipelineEndReason.Natural);
-        await _h.Until(() => _h.Voice.Get(5) is null, "signed off");
+        await _h.Until(() => _h.Voice.Get(5) is null, "signed off");   // no timeout configured: at once
         Assert.Single(_ended);
         Assert.Equal(created, _h.Pipelines.Created.Count);           // what was queued before the event doesn't play
     }
@@ -286,6 +287,65 @@ public sealed class ScreeningControlTests
         await _h.Send("!playlist remove 9");
         await _h.Send("!playlist order 1 9");
         Assert.True(_h.Media.HoldsChannel(5));
+    }
+
+    /// <summary>Plays both screenings to the end; someone stays in the channel throughout.</summary>
+    private async Task RunToTheEnd()
+    {
+        _h.Gateway.States[(5, 20)] = Channel;
+        _h.Current.End(PipelineEndReason.Natural);
+        await _h.Until(() => _h.Current.Request.Title == "Second Film (2002)" && _h.Current.Started);
+        _h.Current.End(PipelineEndReason.Natural);
+        await _h.Until(() => _ended.Count == 1 && _h.Media.AfterScreenings.ContainsKey(5), "the screenings ended");
+    }
+
+    // ── Spec 043: after the screenings, the timeout counts down to signing off ──
+
+    [Fact]
+    public async Task After_the_screenings_the_bot_waits_out_the_timeout_then_signs_off()
+    {
+        await Run();
+        await RunToTheEnd();
+        Assert.Contains(MediaModule.ScreeningsOverText, _h.Texts);
+        _h.Time.Advance(TimeSpan.FromMinutes(19));
+        await Task.Delay(50, TestContext.Current.CancellationToken);
+        Assert.NotNull(_h.Voice.Get(5));                              // still waiting, though someone's watching
+        Assert.DoesNotContain(_h.Media.AfterScreeningsSignOffText, _h.Texts);
+        _h.Time.Advance(TimeSpan.FromMinutes(1));
+        await _h.Media.AfterScreenings[5];
+        Assert.Null(_h.Voice.Get(5));
+        Assert.Contains("📴 Nothing's been queued in the 20 minutes since the screenings ended — signing off. `!play` to start again.", _h.Texts);
+    }
+
+    [Fact]
+    public async Task A_changed_run_also_counts_down_after_the_screenings()
+    {
+        await Run();
+        _h.Gateway.States[(5, 20)] = Channel;
+        await _h.Send("!playlist remove 1");                          // manual control: just the first film now
+        Assert.False(_h.Media.HoldsChannel(5));
+        _h.Current.End(PipelineEndReason.Natural);
+        await _h.Until(() => _ended.Count == 1 && _h.Media.AfterScreenings.ContainsKey(5), "the screenings ended");
+        _h.Time.Advance(TimeSpan.FromMinutes(20));
+        await _h.Media.AfterScreenings[5];
+        Assert.Null(_h.Voice.Get(5));
+    }
+
+    [Theory]
+    [InlineData("!play other")]
+    [InlineData("!playlist add other")]
+    public async Task Playing_or_queueing_during_the_countdown_keeps_the_bot(string command)
+    {
+        await Run();
+        await RunToTheEnd();
+        await _h.Send(command);
+        await _h.Until(() => _h.Current.Request.Title == "Other (2000)" && _h.Current.Started, "the new item");
+        _h.Current.End(PipelineEndReason.Natural);                    // and it's over before the countdown would be
+        await _h.Until(() => !_h.Media.IsStreaming(5));
+        _h.Time.Advance(TimeSpan.FromMinutes(20));
+        await _h.Media.AfterScreenings[5];
+        Assert.NotNull(_h.Voice.Get(5));
+        Assert.DoesNotContain(_h.Media.AfterScreeningsSignOffText, _h.Texts);
     }
 
     [Fact]
