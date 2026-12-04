@@ -2070,10 +2070,12 @@ public sealed partial class MediaModule : IStreamControl
     /// </summary>
     private async Task<bool> AdvanceHoldingLockAsync(ulong guild, GuildState state)
     {
-        // Spec 028/030: the item about to play tells whether the screenings are over (and, untouched, the bot signs off).
-        if (await ScreeningAdvanceAsync(state, state.Queue.Snapshot().FirstOrDefault()).ConfigureAwait(false))
+        // Spec 028/043: the item about to play tells whether the screenings are over; with nothing more queued, the bot
+        // counts down to signing off.
+        var ended = await ScreeningAdvanceAsync(state, state.Queue.Snapshot().FirstOrDefault()).ConfigureAwait(false);
+        if (ended == ScreeningsEnd.Untouched || (ended == ScreeningsEnd.Changed && state.Queue.Count == 0))
         {
-            _ = SignOffAfterScreeningsAsync(guild); // outside this start lock
+            StartAfterScreeningsCountdown(guild, state);
             return false;
         }
 

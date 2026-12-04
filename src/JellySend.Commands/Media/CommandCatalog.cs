@@ -172,7 +172,8 @@ public static class CommandCatalog
         • At the start time the bot starts the event and streams the list in the event's voice channel, taking over anything playing.
         • It posts each item's start time and the end time in that channel's chat (in your own time zone).
         • A title that isn't found, or matches several things, is sorted out with the event's creator in a DM — as soon as the event is created or edited, and again at the start if needed. Unanswered: several matches play the first, not found is skipped.
-        • Left alone, it plays the whole list even in an empty channel, then ends the event and signs off.
+        • Left alone, it plays the whole list even in an empty channel, then ends the event.
+        • After the list, it signs off once the empty-channel timeout has passed — unless you `!play` or queue something.
         • Change the playlist (`!play`, `!skip`, `!playlist add/remove/order`) and you're at the controls: the empty-channel timeout applies again.
         -# The event's creator must be allowed to use `!play`. The bot needs **Manage Events** to start and end the event.
         """;

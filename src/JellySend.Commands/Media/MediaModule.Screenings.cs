@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using JellySend.Commands.Interaction;
 using JellySend.Commands.Routing;
@@ -368,7 +369,7 @@ public sealed partial class MediaModule
 
         /// <summary>
         /// Spec 030: someone changed the playlist (play, add, remove, order, skip) — the bot is under manual control:
-        /// the empty-channel timeout applies again, and it doesn't sign off after the last screening.
+        /// the empty-channel timeout applies again during the screenings.
         /// </summary>
         public bool Manual { get; set; }
 
@@ -625,7 +626,7 @@ public sealed partial class MediaModule
 
     /// <summary>
     /// Spec 030: a user changed what plays during an event — from now on the bot is under manual control: the
-    /// empty-channel timeout applies (starting now if nobody's there), and it won't sign off after the last screening.
+    /// empty-channel timeout applies (starting now if nobody's there).
     /// </summary>
     private async Task MarkManualAsync(ulong guild, string what)
     {
@@ -648,31 +649,32 @@ public sealed partial class MediaModule
 
     /// <summary>
     /// Called before each advance (spec 028) with the item about to play: marks a screening as started; once the last
-    /// one has ended, ends the Discord event. Returns true when the bot should stop here and sign off (spec 030: the
-    /// screenings ran untouched to the end).
+    /// one has ended, ends the Discord event. Returns <see cref="ScreeningsEnd.Untouched"/> or
+    /// <see cref="ScreeningsEnd.Changed"/> when the screenings have just finished (spec 043: the bot then counts down to
+    /// signing off, unless more is queued — for an untouched run, what was queued before the event doesn't count).
     /// </summary>
-    private async Task<bool> ScreeningAdvanceAsync(GuildState state, MediaItem? next)
+    private async Task<ScreeningsEnd> ScreeningAdvanceAsync(GuildState state, MediaItem? next)
     {
         if (state.Screening is not { Ended: false } run)
         {
-            return false;
+            return ScreeningsEnd.None;
         }
 
         if (next is not null && run.Waiting.Remove(next))
         {
-            return false;
+            return ScreeningsEnd.None;
         }
+
+        run.Waiting.IntersectWith(state.Queue.Snapshot()); // screenings removed from the playlist aren't still to come
 
         if (run.Waiting.Count > 0 || !run.AllSettled || run.Queued != run.Slots.Count)
         {
-            return false;
+            return ScreeningsEnd.None;
         }
 
         run.Ended = true;
         state.Screening = null;
-        await state.Send(run.Manual
-            ? "🎬 That's all the screenings — thanks for watching!"
-            : "🎬 That's all the screenings — thanks for watching! 📴 Signing off.").ConfigureAwait(false);
+        await state.Send(ScreeningsOverText).ConfigureAwait(false);
         try
         {
             await run.Request.EndEvent().ConfigureAwait(false);
@@ -682,13 +684,63 @@ public sealed partial class MediaModule
             _log.LogWarning(ex, "could not end the Discord event in guild {Guild}", run.Request.Guild);
         }
 
-        return !run.Manual;
+        return run.Manual ? ScreeningsEnd.Changed : ScreeningsEnd.Untouched;
     }
 
-    /// <summary>Spec 030: the untouched screenings are over — stop, drop the session and leave the channel.</summary>
-    private async Task SignOffAfterScreeningsAsync(ulong guild)
+    private enum ScreeningsEnd
     {
-        _log.LogInformation("event screenings in guild {Guild} finished untouched — signing off", guild);
+        None,
+        Untouched,
+        Changed,
+    }
+
+    /// <summary>Posted when an event's last screening has finished.</summary>
+    public const string ScreeningsOverText = "🎬 That's all the screenings — thanks for watching!";
+
+    /// <summary>Spec 043: posted when nothing was queued after the screenings, as the bot leaves.</summary>
+    public string AfterScreeningsSignOffText
+    {
+        get
+        {
+            var timeout = _voiceModule?.EmptyChannelTimeout ?? TimeSpan.Zero;
+            return timeout > TimeSpan.Zero
+                ? $"📴 Nothing's been queued in the {timeout.TotalMinutes.ToString("0.#", CultureInfo.InvariantCulture)} minutes since the screenings ended — signing off. `!play` to start again."
+                : "📴 Signing off. `!play` to start again.";
+        }
+    }
+
+    /// <summary>The post-screenings countdown per guild (tests await it).</summary>
+    internal ConcurrentDictionary<ulong, Task> AfterScreenings { get; } = new();
+
+    /// <summary>
+    /// Spec 043: the screenings are over and nothing more is queued — wait the empty-channel timeout (whoever is in the
+    /// channel), then stop, drop the session and leave, unless something was played or queued meanwhile. Call it
+    /// while holding the start lock, so the generation it reads is the one the screenings ended on.
+    /// </summary>
+    private void StartAfterScreeningsCountdown(ulong guild, GuildState state)
+    {
+        var generation = Volatile.Read(ref state.Generation);
+        AfterScreenings[guild] = AfterScreeningsAsync(guild, state, generation, state.Queue.Count);
+    }
+
+    /// <param name="leftover">What's still in the playlist from before an untouched event (not "more queued").</param>
+    private async Task AfterScreeningsAsync(ulong guild, GuildState state, long generation, int leftover)
+    {
+        await Task.Yield(); // off the caller's start lock
+        var timeout = _voiceModule?.EmptyChannelTimeout ?? TimeSpan.Zero;
+        if (timeout > TimeSpan.Zero)
+        {
+            _log.LogInformation("event screenings in guild {Guild} finished — signing off in {Minutes} min unless something's queued", guild, timeout.TotalMinutes);
+            await Task.Delay(timeout, _time).ConfigureAwait(false);
+            if (!StillCurrent(guild, state, generation) || state.Queue.Count > leftover || IsStarting(guild) || _engine.IsStreaming(guild) || _voice.Get(guild) is null)
+            {
+                _log.LogInformation("post-screenings countdown in guild {Guild} cancelled: something was played or queued", guild);
+                return;
+            }
+        }
+
+        _log.LogInformation("event screenings in guild {Guild} finished and nothing was queued — signing off", guild);
+        await state.Send(AfterScreeningsSignOffText).ConfigureAwait(false);
         await StopAsync(guild, "screenings-ended").ConfigureAwait(false);
         await _voice.LeaveAsync(guild).ConfigureAwait(false);
     }
