@@ -154,9 +154,9 @@ public sealed partial class MediaModule : IStreamControl
         }
 
         // Spec 022: hidden phrases for some commands, each with an extra themed reply first.
-        foreach (var (phrase, command, reply) in SecretCatalog.All())
+        foreach (var (phrase, command, reply, wholeMessage) in SecretCatalog.All())
         {
-            router.AddSecret(phrase, command, reply);
+            router.AddSecret(phrase, command, reply, wholeMessage);
         }
 
         // Spec 021: the old playlist commands still work, with a pointer to their new name.

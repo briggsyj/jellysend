@@ -30,31 +30,32 @@ public static class SecretCatalog
     ];
 
     /// <summary>
-    /// (phrase, command it runs, extra reply given the words after the phrase): the phrase's own line, then a random
-    /// scream on the next line.
+    /// (phrase, command it runs, extra reply given the words after the phrase, whether the phrase must be the whole
+    /// message): the phrase's own line, then a random scream on the next line.
     /// </summary>
     /// <remarks>Both lines are cursed (medium Zalgo), with fresh marks every time.</remarks>
-    public static IReadOnlyList<(string Phrase, string Command, Func<string, string> Reply)> All(Func<int, int>? pick = null)
+    public static IReadOnlyList<(string Phrase, string Command, Func<string, string> Reply, bool WholeMessage)> All(Func<int, int>? pick = null)
     {
         pick ??= Random.Shared.Next;
         Func<string, string> Scream(Func<string, string> line) =>
             rest => Curse(line(rest)) + "\n" + Curse(Screams[pick(Screams.Count)]);
 
-        (string, string, Func<string, string>)[] secrets =
+        (string, string, Func<string, string>, bool)[] secrets =
         [
-            ("I call upon", "play", rest => Summon(rest, pick)),
-            ("I summon thee", "play", rest => Summon(rest, pick)),
-            ("halt thee", "pause", _ => "As you command!"),
-            ("temporal warp", "time", rest => $"TIME, SHIFT AND BEND {rest}".TrimEnd()),
-            ("halt and cease", "stop", _ => "THE GATE CLOSES"),
-            ("raise to the ground", "leave", _ => "BURN IT ALL"),
-            ("summon the order", "join", _ => "I have come"),
-            ("the written tongue", "subtitles", _ => "THE ACCURSED TEXTS"),
-            ("the sacred tongue", "audio", _ => "YOUR EARS ARE UNWORTHY"),
-            ("twist the abomination", "language", _ => "RIP, TEAR, CONTORT"),
-            ("transmogrify", "aspect-ratio", _ => "TWIST AND SHIFT"),
+            ("I call upon", "play", rest => Summon(rest, pick), false),
+            ("I summon thee", "play", rest => Summon(rest, pick), false),
+            ("halt thee", "pause", _ => "As you command!", false),
+            ("temporal warp", "time", rest => $"TIME, SHIFT AND BEND {rest}".TrimEnd(), false),
+            ("halt", "stop", _ => "THE GATE CLOSES", true),   // one word: only on its own, not "halt everyone"
+            ("cease", "stop", _ => "THE GATE CLOSES", true),
+            ("raise to the ground", "leave", _ => "BURN IT ALL", false),
+            ("summon the order", "join", _ => "I have come", false),
+            ("the written tongue", "subtitles", _ => "THE ACCURSED TEXTS", false),
+            ("the sacred tongue", "audio", _ => "YOUR EARS ARE UNWORTHY", false),
+            ("twist the abomination", "language", _ => "RIP, TEAR, CONTORT", false),
+            ("transmogrify", "aspect-ratio", _ => "TWIST AND SHIFT", false),
         ];
-        return [.. secrets.Select(s => (s.Item1, s.Item2, Scream(s.Item3)))];
+        return [.. secrets.Select(s => (s.Item1, s.Item2, Scream(s.Item3), s.Item4))];
     }
 
     /// <summary>The longest title an incantation repeats (cursing multiplies its length; Discord allows 2000).</summary>
