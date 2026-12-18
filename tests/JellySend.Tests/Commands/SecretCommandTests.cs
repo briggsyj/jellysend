@@ -92,7 +92,7 @@ public sealed class SecretCommandTests
         Assert.StartsWith("📐 Aspect ratio set to **16:9**", _h.Texts[1], StringComparison.Ordinal);
 
         _h.Sender.Sent.Clear();
-        await _h.Send("!halt and cease");
+        await _h.Send("!halt");
         Assert.Equal(["THE GATE CLOSES", JellySend.Commands.Voice.VoiceModule.StoppedReply], [Line(_h.Texts[0]), _h.Texts[1]]);
 
         _h.Sender.Sent.Clear();
@@ -131,7 +131,8 @@ public sealed class SecretCommandTests
     [Theory]
     [InlineData("so I call upon thee")]      // not at the start
     [InlineData("play sample film")]         // ordinary commands still need the prefix
-    [InlineData("halt")]
+    [InlineData("halt everyone")]            // one-word phrases only count on their own
+    [InlineData("cease your nonsense")]
     public async Task Plain_chat_that_is_not_a_phrase_does_nothing(string content)
     {
         await _h.Send(content);
@@ -141,7 +142,7 @@ public sealed class SecretCommandTests
 
     [Theory]
     [InlineData("!I call")]                  // half a phrase
-    [InlineData("!halt")]
+    [InlineData("!halt now")]
     [InlineData("!halt thee!")]               // the last word must match whole
     [InlineData("!help I call upon")]
     [InlineData("!media halt thee")]
@@ -150,6 +151,28 @@ public sealed class SecretCommandTests
         await _h.Send(content);
         Assert.DoesNotContain(_h.Texts, t => SecretCatalog.Uncurse(t).StartsWith("As you command!", StringComparison.Ordinal));
         Assert.DoesNotContain(_h.Texts, t => SecretCatalog.Summons.Any(s => SecretCatalog.Uncurse(t).StartsWith(s[..10], StringComparison.Ordinal)));
+    }
+
+    [Theory]
+    [InlineData("halt")]
+    [InlineData("Cease")]
+    [InlineData("  !CEASE  ")]
+    [InlineData("!halt")]
+    public async Task Halt_or_cease_on_its_own_stops(string content)
+    {
+        await _h.Send("!play sample film");
+        _h.Sender.Sent.Clear();
+        await _h.Send(content);
+        Assert.Equal(["THE GATE CLOSES", JellySend.Commands.Voice.VoiceModule.StoppedReply], [Line(_h.Texts[0]), _h.Texts[1]]);
+    }
+
+    [Fact]
+    public async Task Halt_thee_still_pauses()
+    {
+        await _h.Send("!play sample film");
+        _h.Sender.Sent.Clear();
+        await _h.Send("halt thee");
+        Assert.Equal("As you command!", Line(_h.Texts[0]));
     }
 
     [Fact]

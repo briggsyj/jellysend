@@ -57,16 +57,18 @@ public sealed class CommandRouter(IRoleDirectory roles, IMessageSender output, M
     /// <summary>
     /// Register a hidden phrase (spec 022), e.g. <c>halt thee</c> or <c>!halt thee</c>: one or more words, matched
     /// case-insensitively at the start of a message, with or without the <c>!</c>, that runs the command <paramref name="target"/> with the words after it — under that command's
-    /// role — after first replying <paramref name="reply"/>(those words). Phrases are never listed anywhere.
+    /// role — after first replying <paramref name="reply"/>(those words). Phrases are never listed anywhere. With
+    /// <paramref name="wholeMessage"/>, the phrase must be the whole message (nothing after it), so a sentence that only
+    /// starts with it is ordinary chat.
     /// </summary>
-    public void AddSecret(string phrase, string target, Func<string, string> reply)
+    public void AddSecret(string phrase, string target, Func<string, string> reply, bool wholeMessage = false)
     {
         if (!_commands.ContainsKey(target))
         {
             throw new ArgumentException($"no command '{target}' for the secret '{phrase}'", nameof(target));
         }
 
-        _secrets.Add(new Secret(phrase.Split(' ', StringSplitOptions.RemoveEmptyEntries), target, reply));
+        _secrets.Add(new Secret(phrase.Split(' ', StringSplitOptions.RemoveEmptyEntries), target, reply, wholeMessage));
         _secrets.Sort((a, b) => b.Words.Length.CompareTo(a.Words.Length)); // longest phrase wins
     }
 
@@ -89,7 +91,7 @@ public sealed class CommandRouter(IRoleDirectory roles, IMessageSender output, M
                 rest = remainder;
             }
 
-            if (matched)
+            if (matched && !(secret.WholeMessage && !string.IsNullOrWhiteSpace(rest)))
             {
                 return (secret, rest);
             }
@@ -291,7 +293,7 @@ internal sealed class SentLog(IMessageSender inner) : IMessageSender
 }
 
 /// <summary>A hidden phrase for a command (spec 022), and its extra reply given the words after the phrase.</summary>
-internal sealed record Secret(string[] Words, string Target, Func<string, string> Reply);
+internal sealed record Secret(string[] Words, string Target, Func<string, string> Reply, bool WholeMessage);
 
 /// <summary>A registered command, optionally a group with sub-commands.</summary>
 public sealed class Command(string name, Role role, CommandHandler handler)
