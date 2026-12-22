@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256" role="img" aria-labelledby="title">
+  <title id="title">JellySend: a UFO beaming up a jellyfish</title>
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#1b1840"/>
+      <stop offset="1" stop-color="#2c2668"/>
+    </linearGradient>
+    <linearGradient id="beam" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#9ef7d8" stop-opacity="0.85"/>
+      <stop offset="1" stop-color="#9ef7d8" stop-opacity="0.08"/>
+    </linearGradient>
+    <linearGradient id="saucer" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#d9dde8"/>
+      <stop offset="1" stop-color="#8a92a8"/>
+    </linearGradient>
+    <linearGradient id="bell" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#f6a8e0"/>
+      <stop offset="1" stop-color="#b77cf2"/>
+    </linearGradient>
+    <clipPath id="frame"><rect width="256" height="256" rx="56"/></clipPath>
+  </defs>
+
+  <g clip-path="url(#frame)">
+    <rect width="256" height="256" fill="url(#sky)"/>
+
+    <!-- stars -->
+    <g fill="#ffffff">
+      <circle cx="30" cy="34" r="1.6"/>
+      <circle cx="214" cy="28" r="1.8"/>
+      <circle cx="232" cy="96" r="1.3"/>
+      <circle cx="22" cy="120" r="1.2"/>
+      <circle cx="40" cy="200" r="1.5"/>
+      <circle cx="222" cy="196" r="1.4"/>
+      <circle cx="190" cy="140" r="1"/>
+      <circle cx="62" cy="76" r="1"/>
+    </g>
+
+    <!-- tractor beam -->
+    <path d="M104 86 L152 86 L204 240 L52 240 Z" fill="url(#beam)"/>
+
+    <!-- UFO -->
+    <ellipse cx="128" cy="62" rx="24" ry="22" fill="#9ef7d8" opacity="0.9"/>
+    <ellipse cx="121" cy="54" rx="7" ry="5" fill="#ffffff" opacity="0.7"/>
+    <ellipse cx="128" cy="74" rx="62" ry="17" fill="url(#saucer)"/>
+    <ellipse cx="128" cy="86" rx="28" ry="6" fill="#5c637a"/>
+    <g fill="#ffd36b">
+      <circle cx="86" cy="76" r="4"/>
+      <circle cx="107" cy="80" r="4"/>
+      <circle cx="128" cy="81" r="4"/>
+      <circle cx="149" cy="80" r="4"/>
+      <circle cx="170" cy="76" r="4"/>
+    </g>
+
+    <!-- jellyfish, rising in the beam -->
+    <g transform="rotate(-6 128 160)">
+      <g fill="none" stroke="#e5a6f5" stroke-width="5" stroke-linecap="round">
+        <path d="M106 166 q-8 14 0 26 t0 26"/>
+        <path d="M121 168 q8 14 0 26 t0 28"/>
+        <path d="M136 168 q-8 14 0 26 t0 28"/>
+        <path d="M151 166 q8 14 0 26 t0 26"/>
+      </g>
+      <path d="M92 160 C92 122 164 122 164 160
+               q-6 8 -12 0 q-6 8 -12 0 q-6 8 -12 0 q-6 8 -12 0 q-6 8 -12 0 q-6 8 -12 0 Z" fill="url(#bell)"/>
+      <ellipse cx="114" cy="140" rx="9" ry="5" fill="#ffffff" opacity="0.35"/>
+      <circle cx="117" cy="150" r="4" fill="#1b1840"/>
+      <circle cx="139" cy="150" r="4" fill="#1b1840"/>
+      <path d="M122 158 q6 5 12 0" fill="none" stroke="#1b1840" stroke-width="2.5" stroke-linecap="round"/>
+    </g>
+  </g>
+</svg>

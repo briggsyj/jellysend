@@ -1,174 +1,83 @@
-# JellySend - Stream Jellyfin directly to Discord Voice Channels
+<div align="center">
 
-![Tests](https://github.com/briggsyj/jellysend/actions/workflows/tests.yml/badge.svg) ![.NET](https://img.shields.io/badge/.NET-10-512bd4.svg)
+<img src="assets/logo.svg" alt="JellySend logo: a UFO beaming up a jellyfish" width="160">
 
-**JellySend** is a Discord self-bot that streams movies and TV from a Jellyfin server into a Discord voice channel, as a screenshare that everyone in the channel can watch together.
+# JellySend
 
-JellySend is a fork of [Slopsoil](https://github.com/dev-topsoil/slopsoil), rewritten in .NET. It is not the official Slopsoil project — see [Origin & credits](#origin--credits).
+**Stream your Jellyfin library into Discord voice channels — watch together, in sync.**
 
-It searches your library, plays the original file and encodes it once with hardware-accelerated H.264 (VA-API or NVIDIA NVENC), keeps audio and video on one clock, and lets Jellyfin apps join in through SyncPlay.
+[![Tests](https://github.com/briggsyj/jellysend/actions/workflows/tests.yml/badge.svg)](https://github.com/briggsyj/jellysend/actions/workflows/tests.yml)
+[![Release](https://img.shields.io/github/v/release/briggsyj/jellysend)](https://github.com/briggsyj/jellysend/releases)
+[![License: GPL v3](https://img.shields.io/badge/license-GPLv3-blue.svg)](LICENSE)
+![.NET 10](https://img.shields.io/badge/.NET-10-512bd4.svg)
 
-> **Disclaimer:**   
-> JellySend is a self-bot. It runs on a real Discord user account, not a bot application.  
-> Self-bots violate Discord's [Terms of Service](https://discord.com/terms).  
-> Use it on an account you are willing to lose, and do not use it in a way that disrupts other users or servers.  
-> The authors take no responsibility for account terminations or other consequences.
+[Quick start](#quick-start) · [Commands](#commands) · [Discord events](#discord-events) · [Configuration](#configuration) · [Hardware acceleration](#hardware-acceleration)
 
-> **Keywords:** discord jellyfin bot, stream jellyfin to discord, discord watch party, discord voice channel video, self-bot streaming
-
----
-
-## Table of Contents
-
-- [Features](#features)
-- [How It Works](#how-it-works)
-- [Installation - Docker Compose](#installation---docker-compose)
-- [Configuration](#configuration)
-- [Commands](#commands)
-- [Updating](#updating)
-- [Hardware Acceleration](#hardware-acceleration)
-- [Development](#development)
-- [Origin & credits](#origin--credits)
-- [Licence](#licence)
+</div>
 
 ---
+
+JellySend searches your Jellyfin server and streams movies and TV into a Discord voice channel as a screenshare, so everyone in the channel watches together. It plays the original file, encodes it once with hardware-accelerated H.264, keeps audio and video on one clock, and lets Jellyfin apps join in through SyncPlay.
+
+It's a .NET rewrite of [Slopsoil](https://github.com/dev-topsoil/slopsoil) — see [Credits](#credits).
+
+> [!WARNING]
+> JellySend is a **self-bot**: it runs on a real Discord user account, not a bot application, which breaks Discord's [Terms of Service](https://discord.com/terms). Use an account you're willing to lose, and don't use it to disrupt other people or servers. The authors take no responsibility for account bans or other consequences.
 
 ## Features
 
-- **Jellyfin search and play** - movies, series, seasons and episodes, with numbered pickers; casual arguments such as `!play example show s2e3 10m`
-- **Transcode once** - the bot plays the original file and encodes it itself; Jellyfin transcodes only to burn in subtitles
-- **Subtitles and audio tracks** - each film starts on the audio and subtitles Jellyfin picks for it (the bot's Jellyfin user's language and subtitle settings); pick others by number or language (`!subs english`, `!audio japanese`), remembered by language until the bot leaves
-- **Source frame rate** - streams follow the film's own frame rate (23.976 stays 23.976) up to `STREAM_FPS`
-- **One clock for audio and video** - a read-ahead buffer keeps them in sync, even for high-bitrate files
-- **Playlist** - queue up to 10 items; they play in order
-- **Jellyfin SyncPlay** - Jellyfin app users can pause, play and seek the Discord stream together
-- **Go-live / screenshare delivery** - streams appear as a screenshare so all members in the channel can watch
-- **H.264 hardware acceleration** - auto-detects NVIDIA NVENC, VA-API (Intel/AMD), or falls back to software encoding
-- **Discord DAVE E2EE support** - handles Discord's end-to-end encryption for voice channels
-- **Auto-leave** - stops and leaves after the voice channel has been empty for a while (default 15 minutes)
-- **Debug overlay** - `!debug on` burns frame rate, A/V drift, buffer and network stats into the stream
-- **Role-based access control** - admin, friend, viewer and none tiers; friends list and guild membership are used automatically
+- **Search and play** movies, series, seasons and episodes — `!play example show s2e3 10m`, with numbered pickers when there's more than one match
+- **Playlist** of up to 10 items, plus a schedule of when each one starts
+- **Discord events** — list titles in a scheduled event and the bot runs the screenings on time
+- **Subtitles and audio tracks** — starts on Jellyfin's defaults; switch by number or language (`!subs english`, `!audio japanese`)
+- **Watch in sync** — one clock for audio and video, the film's own frame rate, and Jellyfin SyncPlay for app users
+- **Transcode once** — plays the original file; Jellyfin transcodes only when it has to (e.g. burned-in subtitles)
+- **Hardware H.264** — NVIDIA NVENC or VA-API (Intel/AMD), with a software fallback
+- **Discord DAVE end-to-end encryption** supported
+- **Access control** — admins by user ID, friends of the bot account, nobody else
+- **Auto-leave** after the channel has been empty for a while, and a `!debug` stats overlay
 
----
+## Quick start
 
-## How It Works
+You need Docker, a Jellyfin server and a Discord account for the bot.
 
-JellySend is a .NET 10 application with its own Discord user-account gateway, voice and go-live clients. It sends H.264 video and Opus audio over Discord's voice UDP protocol, appearing to other users as a screenshare. The pipeline does SPS/VUI rewriting, RFC 6184 FU-A fragmentation, `aead_xchacha20_poly1305_rtpsize` transport encryption, and DAVE E2EE through Discord's [libdave](https://github.com/discord/libdave) (built into the image).
-
-FFmpeg decodes the Jellyfin stream and encodes H.264; both video and audio are read ahead into buffers (`STREAM_BUFFER_SECONDS`) and played out against a single clock, so a slow read never pulls them apart.
-
-| Project | Role |
-|---|---|
-| `src/JellySend.Common` | configuration, log redaction, permissions |
-| `src/JellySend.Discord` | gateway, voice, go-live, RTP, crypto, DAVE |
-| `src/JellySend.Services` | Jellyfin and SyncPlay clients |
-| `src/JellySend.Streaming` | FFmpeg video player, audio sender, stream engine |
-| `src/JellySend.Commands` | Discord commands |
-| `src/JellySend.Host` | entry point |
-
-Design history and specs live in [`specs/`](specs/).
-
----
-
-## Installation - Docker Compose
-
-Images are published to `ghcr.io/briggsyj/jellysend`:
-
-| Tag | What |
-|---|---|
-| `latest` | newest build of `develop` |
-| `sha-<short sha>` | a pinned build |
-| `1.2.3`, `1.2`, `1` | releases |
-
-### 1. Create a `docker-compose.yml`
+**1. Create a `docker-compose.yml`:**
 
 ```yaml
 services:
   jellysend:
-    image: ghcr.io/briggsyj/jellysend:latest
+    image: ghcr.io/briggsyj/jellysend:1
     restart: unless-stopped
     env_file: .env
     volumes:
-      - ./data:/data        # saved settings (each server's default voice channel)
+      - ./data:/data        # saved settings
     devices:
       - /dev/dri:/dev/dri   # VA-API hardware encoding (Intel/AMD)
 ```
 
-### 2. Create your `.env`
+**2. Create a `.env`** from [`.env.example`](.env.example) with at least `DISCORD_TOKEN`, `JELLYFIN_URL` and a Jellyfin API key or login. Add your own Discord user ID to `ALLOWED_USER_IDS` to be an admin.
 
-Copy [`.env.example`](.env.example) and fill in at least `DISCORD_TOKEN` and the Jellyfin settings.
-
-### 3. Pull and start
+**3. Start it:**
 
 ```bash
-docker compose pull && docker compose up -d
+docker compose up -d
 ```
 
-### Build from source
+Then type `!help` in Discord from your admin account.
 
-```bash
-git clone https://github.com/briggsyj/jellysend.git && cd jellysend
-docker compose up -d --build
-```
+<details>
+<summary>Image tags</summary>
 
-### View logs
+| Tag | What |
+|---|---|
+| `1.2.3`, `1.2`, `1` | releases (recommended) |
+| `latest` | newest build of `develop` |
+| `sha-<short sha>` | one exact build |
 
-```bash
-docker compose logs -f jellysend
-```
+</details>
 
-### Publishing your own image (forks)
-
-The **Publish Docker image** workflow pushes to `ghcr.io/<owner>/<repo>` with the built-in `GITHUB_TOKEN`, so a fork publishes its own image with no setup. Set the `DOCKERHUB_USERNAME` repository variable and `DOCKERHUB_TOKEN` secret to also push to Docker Hub.
-
----
-
-## Configuration
-
-All settings are environment variables (see [`.env.example`](.env.example)). Invalid values fall back to the default with a warning in the log.
-
-| Variable | Required | Default | Description |
-|---|---|---|---|
-| `DISCORD_TOKEN` | Yes | — | Your Discord account token (not a bot token). Never logged. |
-| `ALLOWED_USER_IDS` | No | empty | Comma-separated Discord user IDs with admin access. |
-| `JELLYFIN_URL` | For playback | — | Jellyfin server URL, e.g. `http://192.168.1.100:8096`. |
-| `JELLYFIN_API_KEY` | Key or login | — | Jellyfin API key. |
-| `JELLYFIN_USERNAME` / `JELLYFIN_PASSWORD` | No | — | Sign in as a Jellyfin user; enables SyncPlay group watch. |
-| `JELLYFIN_DIRECT_STREAM` | No | `true` | Play the original file and transcode once in the bot. Files the bot's FFmpeg can't decode (in the image: HEVC, E-AC-3 audio, 10-bit or interlaced H.264) automatically use Jellyfin's transcode. `false` always uses Jellyfin's transcode. |
-| `STREAM_QUALITY` | No | `1080p` | Preset: `720p` (30 fps, 10000k), `1080p` (60 fps, 12000k) or `4k` (60 fps, 24000k). Discord caps resolution/fps per account. |
-| `STREAM_RESOLUTION` | No | preset | Bounding box `W:H` (or `WxH`). |
-| `STREAM_FPS` | No | preset | Frame-rate **ceiling**, 1–60. Each stream follows the source rate at or below it; faster sources are divided evenly (60 → 30, 50 → 25). |
-| `STREAM_VIDEO_BITRATE` | No | preset | Constant bitrate, e.g. `7000k`. |
-| `STREAM_BUFFER_SECONDS` | No | `8` | Read-ahead of video and audio, 0–30. More smooths out slow reads; it delays the start by the same amount. |
-| `STREAM_PACKET_PACE` | No | `0.0` | Spread each frame's packets over this fraction of the frame interval (0.0–0.95). Can reduce freezes on bursty networks. |
-| `STREAM_AV_SYNC_MS` | No | `0` | Lip-sync offset, ±5000 ms. Positive plays audio earlier. |
-| `STREAM_LOADING_IMAGE` | No | bundled card | Image shown on the stream while it loads (start and after a jump). Default: the test card in [`assets/cards/`](assets/cards/), built into the image. A file path in the container overrides it; `none` turns it off. |
-| `STREAM_PAUSED_IMAGE` | No | bundled card | Image shown on the stream while paused (default: the pause symbol in `assets/cards/`); same rules. |
-| `MAX_STREAM_HOURS` | No | `12` | Longest a stream plays, counted from a `!play` (through auto-advance and skips). Then it stops, staying in voice and keeping the playlist; `!play` starts again. 0–168, 0 = no limit. |
-| `EMPTY_CHANNEL_TIMEOUT_MINUTES` | No | `15` | Stop and leave after the voice channel stayed empty this long, 0–1440 (0 = immediately). |
-| `DATA_DIR` | No | `/data` | Where saved settings (`settings.json`) are kept. Mount it as a volume (`./data:/data`) so they survive updates. |
-
-### Logs
-
-Everything goes to the container's stdout (`docker compose logs -f jellysend`). Each play attempt logs:
-- **The start:** the mode (original file or Jellyfin transcode), codecs, audio track, source frame rate and start time.
-- **FFmpeg:** the full FFmpeg command, any FFmpeg warnings or errors, when the audio FIFO opened, and when the first video frame was sent.
-- **Voice and screenshare:** every voice-gateway event, labelled `[voice …]` or `[stream …]`, with Discord's close codes explained.
-- **Self events:** the bot's own voice state, voice server and stream (`STREAM_*`) events.
-- **Stats per step:** the `!debug` overlay (and the 10 s stats log line) shows each step of the chain:
-  - `JELLYFIN`: `original file — not transcoded`, or `Jellyfin transcode (<why>): <codec, size, bitrate, fps, % done, hw or software>`. Jellyfin's own transcode stats are polled every 10 s; the reasons are subtitles burned in, an external audio track, a format the bot can't decode, the original failed to start, not a plain file, or direct streaming turned off.
-  - `FFMPEG`: the bot's decode → encode for Discord, with its fps and speed. About 1.00× is healthy once the buffer is full; below 1× while the buffer drains means this step can't keep up. Dropped or duplicated frames are shown when there are any.
-  - `STREAM`: the position, and whether the picture is encoded once (bot) or twice (Jellyfin + bot).
-  - `VIDEO` / `BUFFER` / `NETWORK`: playout to Discord.
-- **The end:** one line saying why the stream ended (reason, position, whether a frame was ever sent, and how the screenshare closed).
-
-If a direct stream of the original file fails before its first frame, the bot retries it once through Jellyfin's transcode and keeps using the transcode for that item.
-
-libdave's (DAVE encryption) debug output is hidden; set `Logging__LogLevel__JellySend.Dave=Debug` to see it. `Logging__LogLevel__Default=Debug` turns on debug logging everywhere.
-
-Variables the old Python bot used (`TVHEADEND_*`, `YTDLP_FORMAT`, `TIMEZONE`) are ignored, so an existing `.env` keeps working.
-
-### Finding your Discord token
+<details>
+<summary>Finding your Discord token</summary>
 
 1. Open Discord in a browser
 2. Open DevTools (F12) → Network tab
@@ -177,7 +86,23 @@ Variables the old Python bot used (`TVHEADEND_*`, `YTDLP_FORMAT`, `TIMEZONE`) ar
 
 > **Security:** Keep your token private. Anyone with your token can access your Discord account.
 
----
+</details>
+
+<details>
+<summary>Build from source</summary>
+
+```bash
+git clone https://github.com/briggsyj/jellysend.git && cd jellysend
+docker compose up -d --build
+```
+
+</details>
+
+### Updating
+
+```bash
+docker compose pull && docker compose up -d
+```
 
 ## Commands
 
@@ -244,7 +169,17 @@ Leave out what comes after `add`, `remove` or `order` and the bot asks for it. T
 | `!help` | All commands; `!help <command>` for one; `!help all` for every command in detail |
 | `!ping` | Is the bot alive? |
 
-### Discord Events (screenings)
+### Who can use the bot
+
+| Role | Who qualifies |
+|---|---|
+| **Admin** | User IDs listed in `ALLOWED_USER_IDS` — everything, including the admin-only `!debug` and `!channel default` |
+| **Friend** | Users on the bot account's friends list — every other command (`!play`, playlist, tracks, `!channel set`, `!event`, …), and their Discord events with a list are run |
+| **Everyone else** | Anyone who isn't an admin or a friend, including members of the bot's servers — no commands at all, not even `!help` or `!ping` |
+
+A command run by someone whose role doesn't allow it gets a GIF in reply (a bare link, so Discord plays it inline).
+
+## Discord events
 
 Schedule a **voice channel** event in Discord and list what to play in its description, under a line `Screenings` (any case, colon optional). `Screening`, `Showing`, `Showings`, `Playlist`, `Play list`, `Runlist`, `Run list` and `Run-list` work too, also at the end of a short line such as `Now showing:` or `Movie playlist` (up to three words before the keyword; not on a bulleted line). The first such line starts the list. Each item is written like `!play`: a title, an episode (`example show s1e2`) or several (`example show s1e1-3`), numbered, bulleted or one per line:
 
@@ -267,45 +202,59 @@ Screenings:
 - Once the list is done and nothing more is queued, the bot waits for the empty-channel timeout (`EMPTY_CHANNEL_TIMEOUT_MINUTES`, 15 by default) — even with people still in the channel — then signs off. Starting or queuing anything in that time (`!play`, `!playlist add`) cancels it. With a timeout of 0 it leaves straight away.
 - The bot's account needs **Manage Events** in the server to start and end events (the screenings still run without it), and permission to post in the voice channel's chat.
 
-#### Jellyfin SyncPlay (group watch)
+### Jellyfin SyncPlay
 
 With `JELLYFIN_USERNAME` / `JELLYFIN_PASSWORD` set, the bot opens a SyncPlay group named after the Discord server. Join it in a Jellyfin app to pause, play and seek the Discord stream together.
 
-### Permission tiers
+## Configuration
 
-| Role | Who qualifies |
-|---|---|
-| **Admin** | User IDs listed in `ALLOWED_USER_IDS` — everything, including the admin-only `!debug` and `!channel default` |
-| **Friend** | Users on the bot account's friends list — every other command (`!play`, playlist, tracks, `!channel set`, `!event`, …), and their Discord events with a list are run |
-| **Everyone else** | Anyone who isn't an admin or a friend, including members of the bot's servers — no commands at all, not even `!help` or `!ping` |
+All settings are environment variables (see [`.env.example`](.env.example)). Invalid values fall back to the default with a warning in the log.
 
-A command run by someone whose role doesn't allow it gets a GIF in reply (a bare link, so Discord plays it inline).
+| Variable | Required | Default | Description |
+|---|---|---|---|
+| `DISCORD_TOKEN` | Yes | — | Your Discord account token (not a bot token). Never logged. |
+| `ALLOWED_USER_IDS` | No | empty | Comma-separated Discord user IDs with admin access. |
+| `JELLYFIN_URL` | For playback | — | Jellyfin server URL, e.g. `http://192.168.1.100:8096`. |
+| `JELLYFIN_API_KEY` | Key or login | — | Jellyfin API key. |
+| `JELLYFIN_USERNAME` / `JELLYFIN_PASSWORD` | No | — | Sign in as a Jellyfin user; enables SyncPlay group watch. |
+| `JELLYFIN_DIRECT_STREAM` | No | `true` | Play the original file and transcode once in the bot. Files the bot's FFmpeg can't decode (in the image: HEVC, E-AC-3 audio, 10-bit or interlaced H.264) automatically use Jellyfin's transcode. `false` always uses Jellyfin's transcode. |
+| `STREAM_QUALITY` | No | `1080p` | Preset: `720p` (30 fps, 10000k), `1080p` (60 fps, 12000k) or `4k` (60 fps, 24000k). Discord caps resolution/fps per account. |
+| `STREAM_RESOLUTION` | No | preset | Bounding box `W:H` (or `WxH`). |
+| `STREAM_FPS` | No | preset | Frame-rate **ceiling**, 1–60. Each stream follows the source rate at or below it; faster sources are divided evenly (60 → 30, 50 → 25). |
+| `STREAM_VIDEO_BITRATE` | No | preset | Constant bitrate, e.g. `7000k`. |
+| `STREAM_BUFFER_SECONDS` | No | `8` | Read-ahead of video and audio, 0–30. More smooths out slow reads; it delays the start by the same amount. |
+| `STREAM_PACKET_PACE` | No | `0.0` | Spread each frame's packets over this fraction of the frame interval (0.0–0.95). Can reduce freezes on bursty networks. |
+| `STREAM_AV_SYNC_MS` | No | `0` | Lip-sync offset, ±5000 ms. Positive plays audio earlier. |
+| `STREAM_LOADING_IMAGE` | No | bundled card | Image shown on the stream while it loads (start and after a jump). Default: the test card in [`assets/cards/`](assets/cards/), built into the image. A file path in the container overrides it; `none` turns it off. |
+| `STREAM_PAUSED_IMAGE` | No | bundled card | Image shown on the stream while paused (default: the pause symbol in `assets/cards/`); same rules. |
+| `MAX_STREAM_HOURS` | No | `12` | Longest a stream plays, counted from a `!play` (through auto-advance and skips). Then it stops, staying in voice and keeping the playlist; `!play` starts again. 0–168, 0 = no limit. |
+| `EMPTY_CHANNEL_TIMEOUT_MINUTES` | No | `15` | Stop and leave after the voice channel stayed empty this long, 0–1440 (0 = immediately). |
+| `DATA_DIR` | No | `/data` | Where saved settings (`settings.json`) are kept. Mount it as a volume (`./data:/data`) so they survive updates. |
 
----
+<details>
+<summary>Logs and troubleshooting</summary>
 
-## Updating
+Everything goes to the container's stdout (`docker compose logs -f jellysend`). Each play attempt logs:
+- **The start:** the mode (original file or Jellyfin transcode), codecs, audio track, source frame rate and start time.
+- **FFmpeg:** the full FFmpeg command, any FFmpeg warnings or errors, when the audio FIFO opened, and when the first video frame was sent.
+- **Voice and screenshare:** every voice-gateway event, labelled `[voice …]` or `[stream …]`, with Discord's close codes explained.
+- **Self events:** the bot's own voice state, voice server and stream (`STREAM_*`) events.
+- **Stats per step:** the `!debug` overlay (and the 10 s stats log line) shows each step of the chain:
+  - `JELLYFIN`: `original file — not transcoded`, or `Jellyfin transcode (<why>): <codec, size, bitrate, fps, % done, hw or software>`. Jellyfin's own transcode stats are polled every 10 s; the reasons are subtitles burned in, an external audio track, a format the bot can't decode, the original failed to start, not a plain file, or direct streaming turned off.
+  - `FFMPEG`: the bot's decode → encode for Discord, with its fps and speed. About 1.00× is healthy once the buffer is full; below 1× while the buffer drains means this step can't keep up. Dropped or duplicated frames are shown when there are any.
+  - `STREAM`: the position, and whether the picture is encoded once (bot) or twice (Jellyfin + bot).
+  - `VIDEO` / `BUFFER` / `NETWORK`: playout to Discord.
+- **The end:** one line saying why the stream ended (reason, position, whether a frame was ever sent, and how the screenshare closed).
 
-```bash
-docker compose pull && docker compose up -d
-```
+If a direct stream of the original file fails before its first frame, the bot retries it once through Jellyfin's transcode and keeps using the transcode for that item.
 
-Built from source:
+libdave's (DAVE encryption) debug output is hidden; set `Logging__LogLevel__JellySend.Dave=Debug` to see it. `Logging__LogLevel__Default=Debug` turns on debug logging everywhere.
 
-```bash
-git pull && docker compose up -d --build
-```
+Variables the old Python bot used (`TVHEADEND_*`, `YTDLP_FORMAT`, `TIMEZONE`) are ignored, so an existing `.env` keeps working.
 
-### Upgrading from Slopsoil
+</details>
 
-The image, the compose service and the image variable were renamed. Use the new image `ghcr.io/briggsyj/jellysend` and service `jellysend` in your compose file, and rename `SLOPSOIL_IMAGE` to `JELLYSEND_IMAGE` in `.env` if you pin a build. Then remove the old container so two bots don't run on the same account:
-
-```bash
-docker compose pull && docker compose up -d --remove-orphans
-```
-
----
-
-## Hardware Acceleration
+## Hardware acceleration
 
 JellySend picks the best working H.264 encoder in this order:
 
@@ -342,7 +291,22 @@ deploy:
 
 The image is based on Fedora's `ffmpeg-free`, which does not include `libx264`. More importantly, `libx264`-encoded streams cause Discord to silently drop the stream after the first frame; `libopenh264` and the hardware encoders do not.
 
----
+## How it works
+
+JellySend is a .NET 10 application with its own Discord user-account gateway, voice and go-live clients. It sends H.264 video and Opus audio over Discord's voice UDP protocol, appearing to other users as a screenshare. The pipeline does SPS/VUI rewriting, RFC 6184 FU-A fragmentation, `aead_xchacha20_poly1305_rtpsize` transport encryption, and DAVE E2EE through Discord's [libdave](https://github.com/discord/libdave) (built into the image).
+
+FFmpeg decodes the Jellyfin stream and encodes H.264; both video and audio are read ahead into buffers (`STREAM_BUFFER_SECONDS`) and played out against a single clock, so a slow read never pulls them apart.
+
+| Project | Role |
+|---|---|
+| `src/JellySend.Common` | configuration, log redaction, permissions |
+| `src/JellySend.Discord` | gateway, voice, go-live, RTP, crypto, DAVE |
+| `src/JellySend.Services` | Jellyfin and SyncPlay clients |
+| `src/JellySend.Streaming` | FFmpeg video player, audio sender, stream engine |
+| `src/JellySend.Commands` | Discord commands |
+| `src/JellySend.Host` | entry point |
+
+Design history and specs live in [`specs/`](specs/).
 
 ## Development
 
@@ -358,17 +322,21 @@ Dependencies are kept current by [Dependabot](.github/dependabot.yml): every Mon
 
 Features are planned with [Spec Kit](https://github.com/github/spec-kit): specs, plans and tasks live in [`specs/`](specs/), and the project principles in [`.specify/memory/constitution.md`](.specify/memory/constitution.md).
 
----
+Contributions are welcome — see [CONTRIBUTING.md](.github/CONTRIBUTING.md), which also covers how releases are made.
 
-## Origin & credits
+<details>
+<summary>Publishing your own image (forks)</summary>
 
-JellySend is a fork of [Slopsoil](https://github.com/dev-topsoil/slopsoil) by topsoil ([dev-topsoil](https://github.com/dev-topsoil)) and its contributors, rewritten in .NET, November 2026. The git history keeps every original commit and its author.
+The **Publish Docker image** workflow pushes to `ghcr.io/<owner>/<repo>` with the built-in `GITHUB_TOKEN`, so a fork publishes its own image with no setup. Set the `DOCKERHUB_USERNAME` repository variable and `DOCKERHUB_TOKEN` secret to also push to Docker Hub.
 
-This is a modified version of Slopsoil. It is not the official Slopsoil project and is not endorsed by its authors. If you enjoy it, you can also support Slopsoil's author: [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-orange?logo=buy-me-a-coffee)](https://www.buymeacoffee.com/devtopsoil)
+</details>
 
-Copyright (C) 2026 John Briggs  
-Slopsoil copyright (C) 2026 its authors.
+## Credits
+
+JellySend is a fork of [Slopsoil](https://github.com/dev-topsoil/slopsoil) by topsoil ([dev-topsoil](https://github.com/dev-topsoil)) and its contributors, rewritten in .NET in November 2026. It is not the official Slopsoil project and isn't endorsed by its authors. If you enjoy it, you can support Slopsoil's author too: [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-orange?logo=buy-me-a-coffee)](https://www.buymeacoffee.com/devtopsoil)
+
+Copyright (C) 2026 John Briggs. Slopsoil copyright (C) 2026 its authors.
 
 ## Licence
 
-JellySend is free software, distributed under the GNU General Public License version 3, the same licence as Slopsoil — see [`LICENSE`](LICENSE). It comes with no warranty.
+JellySend is free software under the GNU General Public License v3, the same licence as Slopsoil — see [`LICENSE`](LICENSE). It comes with no warranty.
